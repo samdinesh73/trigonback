@@ -7,6 +7,7 @@ import customerRoutes from "./routes/customers.js";
 import sessionRoutes from "./routes/sessions.js";
 import notificationRoutes from "./routes/notifications.js";
 import adminRoutes from "./routes/admin.js";
+import { prisma } from "./lib/prisma.js";
 import { requireAuth, AuthenticatedRequest } from "./lib/auth.js";
 import { registerSseClient, removeSseClient } from "./lib/sse.js";
 import { startSessionMonitor } from "./lib/monitor.js";
@@ -40,13 +41,31 @@ app.use(
 );
 app.use(express.json());
 
-// Health check
-app.get("/api/health", (_req, res) => {
-  res.json({
-    ok: true,
-    service: "nexusplay-backend",
-    serverTime: new Date().toISOString(),
-  });
+// Health check (verifies both Express server and MySQL Prisma connection)
+app.get("/api/health", async (_req, res) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    const [consoles, customers] = await Promise.all([
+      prisma.console.count(),
+      prisma.customer.count(),
+    ]);
+    res.json({
+      ok: true,
+      service: "nexusplay-backend",
+      database: "connected",
+      consoles,
+      customers,
+      serverTime: new Date().toISOString(),
+    });
+  } catch (err) {
+    res.status(500).json({
+      ok: false,
+      service: "nexusplay-backend",
+      database: "disconnected",
+      error: err instanceof Error ? err.message : "Database connection failed",
+      serverTime: new Date().toISOString(),
+    });
+  }
 });
 
 // Real-time Server-Sent Events stream for BOTH Attendant/Admin & Customer portals
