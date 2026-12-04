@@ -13,7 +13,10 @@ import { startSessionMonitor } from "./lib/monitor.js";
 
 const app = express();
 const PORT = Number(process.env.PORT ?? 4000);
-const FRONTEND_URL = process.env.FRONTEND_URL ?? "http://localhost:3000";
+const FRONTEND_ORIGINS = (process.env.FRONTEND_URL ?? "http://localhost:3000")
+  .split(",")
+  .map((u) => u.trim().replace(/\/+$/, ""))
+  .filter(Boolean);
 
 const allowedOriginPattern =
   /^https?:\/\/(localhost|127\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)(:\d+)?$/;
@@ -21,10 +24,11 @@ const allowedOriginPattern =
 app.use(
   cors({
     origin: (origin, callback) => {
+      const normalized = origin?.replace(/\/+$/, "");
       if (
-        !origin ||
-        origin === FRONTEND_URL ||
-        allowedOriginPattern.test(origin)
+        !normalized ||
+        FRONTEND_ORIGINS.includes(normalized) ||
+        allowedOriginPattern.test(normalized)
       ) {
         callback(null, true);
         return;
