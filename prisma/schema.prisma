@@ -1,0 +1,130 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum StaffRole {
+  ADMIN
+  ATTENDANT
+}
+
+enum ConsoleType {
+  PS5
+  PS4
+}
+
+enum ConsoleStatus {
+  AVAILABLE
+  OCCUPIED
+  MAINTENANCE
+}
+
+enum SessionStatus {
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum NotificationTarget {
+  BOTH
+  ATTENDANT
+  CUSTOMER
+}
+
+model StaffUser {
+  id           Int             @id @default(autoincrement())
+  username     String          @unique @db.VarChar(60)
+  name         String          @db.VarChar(120)
+  role         StaffRole       @default(ATTENDANT)
+  passwordHash String          @map("password_hash") @db.VarChar(255)
+  createdAt    DateTime        @default(now()) @map("created_at")
+  sessions     GamingSession[]
+
+  @@map("staff_users")
+}
+
+model Customer {
+  id            Int             @id @default(autoincrement())
+  customerCode  String          @unique @map("customer_code") @db.VarChar(32)
+  name          String          @db.VarChar(120)
+  phone         String          @unique @db.VarChar(32)
+  passwordHash  String          @map("password_hash") @db.VarChar(255)
+  qrToken       String          @unique @map("qr_token") @db.VarChar(64)
+  createdAt     DateTime        @default(now()) @map("created_at")
+  sessions      GamingSession[]
+  notifications Notification[]
+
+  @@map("customers")
+}
+
+model SystemSetting {
+  key       String   @id @db.VarChar(64)
+  value     String   @db.VarChar(255)
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("system_settings")
+}
+
+model Console {
+  id         String          @id @db.VarChar(32)
+  name       String          @db.VarChar(100)
+  type       ConsoleType
+  status     ConsoleStatus   @default(AVAILABLE)
+  hourlyRate Int             @map("hourly_rate")
+  createdAt  DateTime        @default(now()) @map("created_at")
+  sessions   GamingSession[]
+
+  @@map("consoles")
+}
+
+model GamingSession {
+  id                Int            @id @default(autoincrement())
+  sessionCode       String         @unique @map("session_code") @db.VarChar(32)
+  customerId        Int            @map("customer_id")
+  consoleId         String         @map("console_id") @db.VarChar(32)
+  attendantId       Int?           @map("attendant_id")
+  checkInTime       DateTime       @default(now()) @map("check_in_time")
+  endTime           DateTime       @map("end_time")
+  actualEndTime     DateTime?      @map("actual_end_time")
+  durationMins      Float          @map("duration_mins")
+  hourlyRate        Int            @map("hourly_rate")
+  totalPrice        Int            @map("total_price")
+  status            SessionStatus  @default(ACTIVE)
+  warned5Min        Boolean        @default(false) @map("warned_5_min")
+  alarmAcknowledged Boolean        @default(false) @map("alarm_acknowledged")
+  createdAt         DateTime       @default(now()) @map("created_at")
+
+  customer      Customer       @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  console       Console        @relation(fields: [consoleId], references: [id], onDelete: Restrict)
+  attendant     StaffUser?     @relation(fields: [attendantId], references: [id], onDelete: SetNull)
+  notifications Notification[]
+
+  @@index([status, endTime])
+  @@index([customerId])
+  @@index([consoleId])
+  @@map("gaming_sessions")
+}
+
+model Notification {
+  id              Int                @id @default(autoincrement())
+  sessionId       Int                @map("session_id")
+  customerId      Int                @map("customer_id")
+  target          NotificationTarget @default(BOTH)
+  type            String             @db.VarChar(48)
+  title           String             @db.VarChar(160)
+  message         String             @db.Text
+  isReadAttendant Boolean            @default(false) @map("is_read_attendant")
+  isReadCustomer  Boolean            @default(false) @map("is_read_customer")
+  createdAt       DateTime           @default(now()) @map("created_at")
+
+  session  GamingSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  customer Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId, createdAt])
+  @@index([createdAt])
+  @@map("notifications")
+}
