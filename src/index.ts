@@ -137,7 +137,7 @@ async function ensurePreBookingsTable(): Promise<void> {
         \`estimated_price\` INT NOT NULL,
         \`preferred_time\` DATETIME(3) NULL,
         \`notes\` VARCHAR(255) NULL,
-        \`status\` ENUM('PENDING', 'CONFIRMED', 'CANCELLED') NOT NULL DEFAULT 'PENDING',
+        \`status\` ENUM('PENDING', 'CONFIRMED', 'STARTED', 'CANCELLED') NOT NULL DEFAULT 'PENDING',
         \`confirmed_at\` DATETIME(3) NULL,
         \`session_id\` INT NULL,
         \`created_at\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
@@ -150,6 +150,10 @@ async function ensurePreBookingsTable(): Promise<void> {
         CONSTRAINT \`pre_bookings_console_id_fkey\` FOREIGN KEY (\`console_id\`) REFERENCES \`consoles\` (\`id\`) ON DELETE RESTRICT ON UPDATE CASCADE,
         CONSTRAINT \`pre_bookings_session_id_fkey\` FOREIGN KEY (\`session_id\`) REFERENCES \`gaming_sessions\` (\`id\`) ON DELETE SET NULL ON UPDATE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+    await prisma.$executeRawUnsafe(`
+      ALTER TABLE \`pre_bookings\`
+      MODIFY COLUMN \`status\` ENUM('PENDING', 'CONFIRMED', 'STARTED', 'CANCELLED') NOT NULL DEFAULT 'PENDING';
     `);
   } catch (err) {
     console.warn(

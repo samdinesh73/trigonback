@@ -38,6 +38,7 @@ enum NotificationTarget {
 enum BookingStatus {
   PENDING
   CONFIRMED
+  STARTED
   CANCELLED
 }
 

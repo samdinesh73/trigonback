@@ -23,7 +23,7 @@ router.get("/lounge-status", async (_req, res) => {
         prisma.preBooking
           .groupBy({
             by: ["consoleId"],
-            where: { status: "PENDING" },
+            where: { status: { in: ["PENDING", "CONFIRMED"] } },
             _count: { id: true },
           })
           .catch(() => []),

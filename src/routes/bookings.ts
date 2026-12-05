@@ -22,6 +22,40 @@ function generateSessionCode(): string {
   return `SES-${Math.floor(10000 + Math.random() * 90000)}`;
 }
 
+function formatDurationText(mins: number): string {
+  if (mins === 60) return "1 hour";
+  if (mins % 60 === 0) return `${mins / 60} hours`;
+  return `${mins} mins`;
+}
+
+function buildWhatsAppConfirmation(params: {
+  phone: string;
+  customerName: string;
+  bookingCode: string;
+  consoleId: string;
+  consoleName: string;
+  durationMins: number;
+  slotTime?: Date | null;
+}): { whatsappUrl: string; whatsappMessage: string } {
+  const digitsOnly = params.phone.replace(/\D/g, "");
+  const normalizedPhone =
+    digitsOnly.length === 10 ? `91${digitsOnly}` : digitsOnly;
+
+  const timeText = params.slotTime
+    ? params.slotTime.toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : "today";
+
+  const whatsappMessage = `Hi ${params.customerName}, your slot booking (${params.bookingCode}) is confirmed today at ${timeText} with ${params.consoleId} (${params.consoleName}) for ${formatDurationText(params.durationMins)}. Please arrive on time at Trigon Gaming!`;
+  const whatsappUrl = `https://wa.me/${normalizedPhone}?text=${encodeURIComponent(
+    whatsappMessage
+  )}`;
+
+  return { whatsappUrl, whatsappMessage };
+}
+
 // Customer: Create a pre-booking (supports logged-in Customer JWT OR inline Name/Phone/Password)
 router.post("/", async (req, res) => {
   try {
@@ -243,7 +277,7 @@ router.get(
   }
 );
 
-// Staff (Attendant / Admin): List all pre-bookings (PENDING first)
+// Staff (Attendant / Admin): List all pre-bookings
 router.get(
   "/",
   requireAuth(["ATTENDANT", "ADMIN"]),
@@ -251,7 +285,7 @@ router.get(
     try {
       const bookings = await prisma.preBooking.findMany({
         orderBy: [{ status: "asc" }, { createdAt: "desc" }],
-        take: 50,
+        take: 60,
         include: {
           customer: {
             select: { id: true, customerCode: true, name: true, phone: true },
@@ -284,9 +318,139 @@ router.get(
   }
 );
 
-// Staff (Attendant / Admin): Confirm a pre-booking -> starts timer from confirm time!
+// Staff (Attendant / Admin): Step 1 — Confirm booking & generate WhatsApp message (does NOT start timer yet)
 router.post(
   "/:id/confirm",
+  requireAuth(["ATTENDANT", "ADMIN"]),
+  async (req: AuthenticatedRequest, res) => {
+    try {
+      const bookingId = Number(req.params.id);
+      if (!bookingId) {
+        res.status(400).json({ error: "Invalid booking ID." });
+        return;
+      }
+
+      const overrideConsoleId = req.body?.consoleId
+        ? String(req.body.consoleId).trim()
+        : undefined;
+      const overrideDuration = req.body?.durationMins
+        ? Number(req.body.durationMins)
+        : undefined;
+      const overrideSlotTimeRaw = req.body?.preferredTime
+        ? new Date(req.body.preferredTime)
+        : undefined;
+
+      const existing = await prisma.preBooking.findUnique({
+        where: { id: bookingId },
+        include: {
+          customer: {
+            select: { id: true, customerCode: true, name: true, phone: true },
+          },
+        },
+      });
+
+      if (!existing) {
+        res.status(404).json({ error: "Pre-booking not found." });
+        return;
+      }
+      if (existing.status !== "PENDING") {
+        res.status(409).json({
+          error: `Booking is already ${existing.status}.`,
+        });
+        return;
+      }
+
+      const targetConsoleId = overrideConsoleId || existing.consoleId;
+      const consoleObj = await prisma.console.findUnique({
+        where: { id: targetConsoleId },
+      });
+      if (!consoleObj) {
+        res.status(404).json({ error: "Selected console not found." });
+        return;
+      }
+      if (consoleObj.status === "MAINTENANCE") {
+        res.status(409).json({
+          error: `${consoleObj.id} is currently under maintenance.`,
+        });
+        return;
+      }
+
+      const durationMins =
+        overrideDuration &&
+        Number.isFinite(overrideDuration) &&
+        overrideDuration > 0
+          ? overrideDuration
+          : existing.durationMins;
+
+      const preferredTime =
+        overrideSlotTimeRaw && !Number.isNaN(overrideSlotTimeRaw.getTime())
+          ? overrideSlotTimeRaw
+          : existing.preferredTime;
+
+      const estimatedPrice = Math.round(
+        (durationMins / 60) * consoleObj.hourlyRate
+      );
+      const confirmTime = new Date();
+
+      const updated = await prisma.preBooking.update({
+        where: { id: existing.id },
+        data: {
+          status: "CONFIRMED",
+          confirmedAt: confirmTime,
+          consoleId: consoleObj.id,
+          durationMins,
+          estimatedPrice,
+          preferredTime,
+        },
+        include: {
+          customer: {
+            select: { id: true, customerCode: true, name: true, phone: true },
+          },
+          console: {
+            select: {
+              id: true,
+              name: true,
+              type: true,
+              status: true,
+              hourlyRate: true,
+            },
+          },
+        },
+      });
+
+      const { whatsappUrl, whatsappMessage } = buildWhatsAppConfirmation({
+        phone: updated.customer.phone,
+        customerName: updated.customer.name,
+        bookingCode: updated.bookingCode,
+        consoleId: updated.console.id,
+        consoleName: updated.console.name,
+        durationMins: updated.durationMins,
+        slotTime: updated.preferredTime ?? confirmTime,
+      });
+
+      broadcastSseEvent(
+        "booking_confirmed",
+        {
+          bookingId: updated.id,
+          bookingCode: updated.bookingCode,
+          consoleId: updated.consoleId,
+          customerId: updated.customerId,
+          customerName: updated.customer.name,
+        },
+        updated.customerId
+      );
+
+      res.json({ booking: updated, whatsappUrl, whatsappMessage });
+    } catch (err) {
+      console.error("POST /bookings/:id/confirm error:", err);
+      res.status(500).json({ error: "Failed to confirm booking" });
+    }
+  }
+);
+
+// Staff (Attendant / Admin): Step 2 — Start timer when confirmed customer arrives at the shop
+router.post(
+  "/:id/start",
   requireAuth(["ATTENDANT", "ADMIN"]),
   async (req: AuthenticatedRequest, res) => {
     try {
@@ -311,13 +475,15 @@ router.post(
         if (!booking) {
           throw new Error("BOOKING_NOT_FOUND");
         }
-        if (booking.status !== "PENDING") {
-          throw new Error(`BOOKING_NOT_PENDING:${booking.status}`);
+        if (booking.status !== "CONFIRMED" && booking.status !== "PENDING") {
+          throw new Error(`BOOKING_INVALID_STATE:${booking.status}`);
         }
 
         const targetConsoleId = overrideConsoleId || booking.consoleId;
         const durationMins =
-          overrideDuration && Number.isFinite(overrideDuration) && overrideDuration > 0
+          overrideDuration &&
+          Number.isFinite(overrideDuration) &&
+          overrideDuration > 0
             ? overrideDuration
             : booking.durationMins;
 
@@ -335,13 +501,15 @@ router.post(
           throw new Error("CONSOLE_NOT_FOUND");
         }
         if (consoleObj.status !== "AVAILABLE") {
-          throw new Error(`CONSOLE_UNAVAILABLE:${consoleObj.id}:${consoleObj.status}`);
+          throw new Error(
+            `CONSOLE_UNAVAILABLE:${consoleObj.id}:${consoleObj.status}`
+          );
         }
 
-        // Timer starts strictly from the attendant's confirm time!
-        const confirmTime = new Date();
+        // Timer starts strictly from the moment the customer appears & attendant starts!
+        const startTime = new Date();
         const endTime = new Date(
-          confirmTime.getTime() + Math.round(durationMins * 60 * 1000)
+          startTime.getTime() + Math.round(durationMins * 60 * 1000)
         );
         const totalPrice = Math.round(
           (durationMins / 60) * consoleObj.hourlyRate
@@ -353,7 +521,7 @@ router.post(
             customerId: booking.customerId,
             consoleId: consoleObj.id,
             attendantId: req.user?.sub ?? null,
-            checkInTime: confirmTime,
+            checkInTime: startTime,
             endTime,
             durationMins,
             hourlyRate: consoleObj.hourlyRate,
@@ -376,8 +544,8 @@ router.post(
         const updatedBooking = await tx.preBooking.update({
           where: { id: booking.id },
           data: {
-            status: "CONFIRMED",
-            confirmedAt: confirmTime,
+            status: "STARTED",
+            confirmedAt: booking.confirmedAt ?? startTime,
             consoleId: consoleObj.id,
             durationMins,
             estimatedPrice: totalPrice,
@@ -391,8 +559,8 @@ router.post(
             customerId: booking.customerId,
             target: "BOTH",
             type: "SESSION_STARTED",
-            title: `Booking Confirmed: ${consoleObj.id}`,
-            message: `${booking.customer.name}'s pre-booking (${booking.bookingCode}) confirmed. Timer started on ${consoleObj.name}.`,
+            title: `Session Started: ${consoleObj.id}`,
+            message: `${booking.customer.name} arrived for booking ${booking.bookingCode}. Timer started on ${consoleObj.name}.`,
           },
         });
 
@@ -400,7 +568,7 @@ router.post(
       });
 
       broadcastSseEvent(
-        "booking_confirmed",
+        "booking_started",
         {
           bookingId: result.booking.id,
           bookingCode: result.booking.bookingCode,
@@ -431,7 +599,7 @@ router.post(
         res.status(404).json({ error: "Pre-booking not found." });
         return;
       }
-      if (msg.startsWith("BOOKING_NOT_PENDING:")) {
+      if (msg.startsWith("BOOKING_INVALID_STATE:")) {
         res.status(409).json({
           error: `Booking is already ${msg.split(":")[1]}.`,
         });
@@ -450,17 +618,17 @@ router.post(
       if (msg.startsWith("CONSOLE_UNAVAILABLE:")) {
         const [, cId, status] = msg.split(":");
         res.status(409).json({
-          error: `${cId} is currently ${status}. Wait until it is free or select another station.`,
+          error: `${cId} is currently ${status}. Select another available station.`,
         });
         return;
       }
-      console.error("POST /bookings/:id/confirm error:", err);
-      res.status(500).json({ error: "Failed to confirm booking" });
+      console.error("POST /bookings/:id/start error:", err);
+      res.status(500).json({ error: "Failed to start booking timer" });
     }
   }
 );
 
-// Cancel a PENDING pre-booking (Customer own, or Staff)
+// Cancel a PENDING or CONFIRMED pre-booking (Customer own, or Staff)
 router.post(
   "/:id/cancel",
   requireAuth(["CUSTOMER", "ATTENDANT", "ADMIN"]),
@@ -481,9 +649,9 @@ router.post(
         res.status(403).json({ error: "Not authorized to cancel this booking." });
         return;
       }
-      if (booking.status !== "PENDING") {
+      if (booking.status !== "PENDING" && booking.status !== "CONFIRMED") {
         res.status(409).json({
-          error: `Only PENDING bookings can be cancelled (current: ${booking.status}).`,
+          error: `Only PENDING or CONFIRMED bookings can be cancelled (current: ${booking.status}).`,
         });
         return;
       }

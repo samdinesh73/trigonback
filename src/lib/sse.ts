@@ -48,6 +48,7 @@ const PUBLIC_SAFE_EVENTS = new Set([
   "rates_updated",
   "booking_created",
   "booking_confirmed",
+  "booking_started",
   "booking_cancelled",
 ]);
 
