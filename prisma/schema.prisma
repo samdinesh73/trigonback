@@ -35,6 +35,12 @@ enum NotificationTarget {
   CUSTOMER
 }
 
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+}
+
 model StaffUser {
   id           Int             @id @default(autoincrement())
   username     String          @unique @db.VarChar(60)
@@ -57,6 +63,7 @@ model Customer {
   createdAt     DateTime        @default(now()) @map("created_at")
   sessions      GamingSession[]
   notifications Notification[]
+  preBookings   PreBooking[]
 
   @@map("customers")
 }
@@ -76,7 +83,8 @@ model Console {
   status     ConsoleStatus   @default(AVAILABLE)
   hourlyRate Int             @map("hourly_rate")
   createdAt  DateTime        @default(now()) @map("created_at")
-  sessions   GamingSession[]
+  sessions    GamingSession[]
+  preBookings PreBooking[]
 
   @@map("consoles")
 }
@@ -102,6 +110,7 @@ model GamingSession {
   console       Console        @relation(fields: [consoleId], references: [id], onDelete: Restrict)
   attendant     StaffUser?     @relation(fields: [attendantId], references: [id], onDelete: SetNull)
   notifications Notification[]
+  preBooking    PreBooking?
 
   @@index([status, endTime])
   @@index([customerId])
@@ -127,4 +136,27 @@ model Notification {
   @@index([customerId, createdAt])
   @@index([createdAt])
   @@map("notifications")
+}
+
+model PreBooking {
+  id             Int           @id @default(autoincrement())
+  bookingCode    String        @unique @map("booking_code") @db.VarChar(32)
+  customerId     Int           @map("customer_id")
+  consoleId      String        @map("console_id") @db.VarChar(32)
+  durationMins   Float         @map("duration_mins")
+  estimatedPrice Int           @map("estimated_price")
+  preferredTime  DateTime?     @map("preferred_time")
+  notes          String?       @db.VarChar(255)
+  status         BookingStatus @default(PENDING)
+  confirmedAt    DateTime?     @map("confirmed_at")
+  sessionId      Int?          @unique @map("session_id")
+  createdAt      DateTime      @default(now()) @map("created_at")
+
+  customer Customer       @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  console  Console        @relation(fields: [consoleId], references: [id], onDelete: Restrict)
+  session  GamingSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([customerId])
+  @@map("pre_bookings")
 }

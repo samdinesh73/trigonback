@@ -128,7 +128,7 @@ router.get("/export-csv", requireAuth(["ADMIN"]), async (_req, res) => {
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader(
       "Content-Disposition",
-      `attachment; filename="nexusplay_sessions_${new Date()
+      `attachment; filename="trigon_sessions_${new Date()
         .toISOString()
         .slice(0, 10)}.csv"`
     );

@@ -1,6 +1,6 @@
 import type { Response } from "express";
 
-export type SseChannel = "STAFF" | "CUSTOMER";
+export type SseChannel = "STAFF" | "CUSTOMER" | "PUBLIC";
 
 interface SseClient {
   id: string;
@@ -39,6 +39,18 @@ export function removeSseClient(id: string): void {
   clients.delete(id);
 }
 
+const PUBLIC_SAFE_EVENTS = new Set([
+  "session_started",
+  "session_updated",
+  "session_ended",
+  "session_expired",
+  "console_updated",
+  "rates_updated",
+  "booking_created",
+  "booking_confirmed",
+  "booking_cancelled",
+]);
+
 export function broadcastSseEvent(
   eventName: string,
   payload: Record<string, unknown>,
@@ -55,6 +67,15 @@ export function broadcastSseEvent(
         (!targetCustomerId || client.customerId === targetCustomerId)
       ) {
         client.res.write(serialized);
+      } else if (
+        client.channel === "PUBLIC" &&
+        PUBLIC_SAFE_EVENTS.has(eventName)
+      ) {
+        const publicPayload = `event: ${eventName}\ndata: ${JSON.stringify({
+          consoleId: payload.consoleId,
+          status: payload.status,
+        })}\n\n`;
+        client.res.write(publicPayload);
       }
     } catch {
       clients.delete(client.id);

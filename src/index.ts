@@ -7,6 +7,8 @@ import customerRoutes from "./routes/customers.js";
 import sessionRoutes from "./routes/sessions.js";
 import notificationRoutes from "./routes/notifications.js";
 import adminRoutes from "./routes/admin.js";
+import publicRoutes from "./routes/public.js";
+import bookingRoutes from "./routes/bookings.js";
 import { prisma } from "./lib/prisma.js";
 import { requireAuth, AuthenticatedRequest } from "./lib/auth.js";
 import { registerSseClient, removeSseClient } from "./lib/sse.js";
@@ -96,7 +98,26 @@ app.get(
   }
 );
 
+// Public Server-Sent Events stream for live station availability on the customer landing page
+app.get("/api/public/events", (req, res) => {
+  const clientId = registerSseClient(res, "PUBLIC");
+  const heartbeat = setInterval(() => {
+    try {
+      res.write(`: heartbeat ${Date.now()}\n\n`);
+    } catch {
+      clearInterval(heartbeat);
+    }
+  }, 20000);
+
+  req.on("close", () => {
+    clearInterval(heartbeat);
+    removeSseClient(clientId);
+  });
+});
+
 // REST API Modules
+app.use("/api/public", publicRoutes);
+app.use("/api/bookings", bookingRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/consoles", consoleRoutes);
 app.use("/api/customers", customerRoutes);
@@ -104,7 +125,42 @@ app.use("/api/sessions", sessionRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/admin", adminRoutes);
 
+async function ensurePreBookingsTable(): Promise<void> {
+  try {
+    await prisma.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS \`pre_bookings\` (
+        \`id\` INT NOT NULL AUTO_INCREMENT,
+        \`booking_code\` VARCHAR(32) NOT NULL,
+        \`customer_id\` INT NOT NULL,
+        \`console_id\` VARCHAR(32) NOT NULL,
+        \`duration_mins\` DOUBLE NOT NULL,
+        \`estimated_price\` INT NOT NULL,
+        \`preferred_time\` DATETIME(3) NULL,
+        \`notes\` VARCHAR(255) NULL,
+        \`status\` ENUM('PENDING', 'CONFIRMED', 'CANCELLED') NOT NULL DEFAULT 'PENDING',
+        \`confirmed_at\` DATETIME(3) NULL,
+        \`session_id\` INT NULL,
+        \`created_at\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        PRIMARY KEY (\`id\`),
+        UNIQUE KEY \`pre_bookings_booking_code_key\` (\`booking_code\`),
+        UNIQUE KEY \`pre_bookings_session_id_key\` (\`session_id\`),
+        KEY \`pre_bookings_status_created_at_idx\` (\`status\`, \`created_at\`),
+        KEY \`pre_bookings_customer_id_idx\` (\`customer_id\`),
+        CONSTRAINT \`pre_bookings_customer_id_fkey\` FOREIGN KEY (\`customer_id\`) REFERENCES \`customers\` (\`id\`) ON DELETE CASCADE ON UPDATE CASCADE,
+        CONSTRAINT \`pre_bookings_console_id_fkey\` FOREIGN KEY (\`console_id\`) REFERENCES \`consoles\` (\`id\`) ON DELETE RESTRICT ON UPDATE CASCADE,
+        CONSTRAINT \`pre_bookings_session_id_fkey\` FOREIGN KEY (\`session_id\`) REFERENCES \`gaming_sessions\` (\`id\`) ON DELETE SET NULL ON UPDATE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+  } catch (err) {
+    console.warn(
+      "[Bootstrap] Could not auto-create pre_bookings table:",
+      err instanceof Error ? err.message : err
+    );
+  }
+}
+
 app.listen(PORT, () => {
   console.log(`NexusPlay Backend running on http://localhost:${PORT}`);
+  void ensurePreBookingsTable();
   startSessionMonitor();
 });
