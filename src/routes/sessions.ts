@@ -54,7 +54,7 @@ router.post(
         const consoleObj = await tx.console.findUnique({
           where: { id: consoleId },
         });
-        if (!consoleObj) {
+        if (!consoleObj || !consoleObj.isActive) {
           throw new Error("CONSOLE_NOT_FOUND");
         }
         if (consoleObj.status !== "AVAILABLE") {
@@ -154,13 +154,13 @@ router.post(
   async (req: AuthenticatedRequest, res) => {
     try {
       const availConsole = await prisma.console.findFirst({
-        where: { status: "AVAILABLE" },
+        where: { status: "AVAILABLE", isActive: true },
         orderBy: { id: "asc" },
       });
 
       if (!availConsole) {
         res.status(409).json({
-          error: "All 6 consoles are occupied or in maintenance.",
+          error: "All consoles are occupied or in maintenance.",
         });
         return;
       }

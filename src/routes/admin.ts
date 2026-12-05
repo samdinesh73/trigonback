@@ -30,7 +30,10 @@ router.get("/overview", requireAuth(["ADMIN"]), async (req, res) => {
         },
       }),
       prisma.customer.count(),
-      prisma.console.findMany({ orderBy: { id: "asc" } }),
+      prisma.console.findMany({
+        where: { isActive: true },
+        orderBy: { id: "asc" },
+      }),
       prisma.systemSetting.findMany(),
       prisma.gamingSession.count({ where: { status: "ACTIVE" } }),
     ]);

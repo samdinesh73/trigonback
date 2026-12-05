@@ -9,7 +9,10 @@ router.get("/lounge-status", async (_req, res) => {
   try {
     const [consoles, activeSessions, settings, pendingBookings] =
       await Promise.all([
-        prisma.console.findMany({ orderBy: { id: "asc" } }),
+        prisma.console.findMany({
+          where: { isActive: true },
+          orderBy: { id: "asc" },
+        }),
         prisma.gamingSession.findMany({
           where: { status: "ACTIVE" },
           select: {

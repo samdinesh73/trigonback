@@ -82,7 +82,7 @@ router.post("/", async (req, res) => {
     const consoleObj = await prisma.console.findUnique({
       where: { id: consoleId },
     });
-    if (!consoleObj) {
+    if (!consoleObj || !consoleObj.isActive) {
       res.status(404).json({ error: "Selected console station not found." });
       return;
     }
@@ -364,7 +364,7 @@ router.post(
       const consoleObj = await prisma.console.findUnique({
         where: { id: targetConsoleId },
       });
-      if (!consoleObj) {
+      if (!consoleObj || !consoleObj.isActive) {
         res.status(404).json({ error: "Selected console not found." });
         return;
       }
@@ -497,7 +497,7 @@ router.post(
         const consoleObj = await tx.console.findUnique({
           where: { id: targetConsoleId },
         });
-        if (!consoleObj) {
+        if (!consoleObj || !consoleObj.isActive) {
           throw new Error("CONSOLE_NOT_FOUND");
         }
         if (consoleObj.status !== "AVAILABLE") {

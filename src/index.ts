@@ -48,7 +48,7 @@ app.get("/api/health", async (_req, res) => {
   try {
     await prisma.$queryRaw`SELECT 1`;
     const [consoles, customers] = await Promise.all([
-      prisma.console.count(),
+      prisma.console.count({ where: { isActive: true } }),
       prisma.customer.count(),
     ]);
     res.json({
@@ -155,6 +155,19 @@ async function ensurePreBookingsTable(): Promise<void> {
       ALTER TABLE \`pre_bookings\`
       MODIFY COLUMN \`status\` ENUM('PENDING', 'CONFIRMED', 'STARTED', 'CANCELLED') NOT NULL DEFAULT 'PENDING';
     `);
+    const colRows = await prisma.$queryRawUnsafe<Array<{ cnt: bigint | number }>>(`
+      SELECT COUNT(*) AS cnt
+      FROM information_schema.COLUMNS
+      WHERE TABLE_SCHEMA = DATABASE()
+        AND TABLE_NAME = 'consoles'
+        AND COLUMN_NAME = 'is_active'
+    `);
+    if (Number(colRows?.[0]?.cnt ?? 0) === 0) {
+      await prisma.$executeRawUnsafe(`
+        ALTER TABLE \`consoles\`
+        ADD COLUMN \`is_active\` BOOLEAN NOT NULL DEFAULT TRUE
+      `);
+    }
   } catch (err) {
     console.warn(
       "[Bootstrap] Could not auto-create pre_bookings table:",

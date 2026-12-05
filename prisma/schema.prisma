@@ -78,12 +78,13 @@ model SystemSetting {
 }
 
 model Console {
-  id         String          @id @db.VarChar(32)
-  name       String          @db.VarChar(100)
-  type       ConsoleType
-  status     ConsoleStatus   @default(AVAILABLE)
-  hourlyRate Int             @map("hourly_rate")
-  createdAt  DateTime        @default(now()) @map("created_at")
+  id          String          @id @db.VarChar(32)
+  name        String          @db.VarChar(100)
+  type        ConsoleType
+  status      ConsoleStatus   @default(AVAILABLE)
+  hourlyRate  Int             @map("hourly_rate")
+  isActive    Boolean         @default(true) @map("is_active")
+  createdAt   DateTime        @default(now()) @map("created_at")
   sessions    GamingSession[]
   preBookings PreBooking[]
 
